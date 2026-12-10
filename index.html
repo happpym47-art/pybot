@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<!--
+  BLESS TEST — site/index.html  (положить в папку site/ рядом с bot.py)
+  Работает с bot.py, у которого есть POST /api/order (приём фото + рассылка админам).
+  Фото автоматически пережимается в JPEG ≤1600px (iPhone HEIC тоже работает),
+  уходит на сервер вместе с анкетой и сразу рассылается администраторам бота.
+  API_BASE = "" — сайт и бот на одном домене. Иначе укажите https-адрес бота.
+-->
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>BLESS TEST — Онлайн магазин</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Didact+Gothic&family=Montserrat:ital,wght@0,100..900;1,100..900&family=Unbounded:wght@200..900&display=swap" rel="stylesheet">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:#04060c; --glass:rgba(255,255,255,.06); --glass-2:rgba(255,255,255,.09);
+  --stroke:rgba(160,190,255,.16); --stroke-2:rgba(170,200,255,.28);
+  --txt:#f2f6ff; --muted:#93a0b8; --dim:#5d6a82;
+  --ice:#7dd3fc; --ice-2:#38bdf8; --violet:#8b7cf6; --aurora:#1e3a5f;
+  --ok:#4ade80; --warn:#fbbf24; --danger:#ff5d5d; --red:#ff3b3b;
+  --snow:#ffffff; --snow-2:#d6e6ff;
+  --font:'Montserrat','Didact Gothic',sans-serif;
+  --display:'Unbounded','Dela Gothic One',sans-serif;
+  --radius:26px; --shadow:0 18px 50px rgba(0,0,0,.55);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+html{scrollbar-width:thin;scrollbar-color:rgba(125,211,252,.45) rgba(255,255,255,.04)}
+body{
+  font-family:var(--font);color:var(--txt);min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased;
+  background:radial-gradient(120% 80% at 50% -10%,#111a2e 0%,#080d18 45%,#04060c 100%);
+}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:rgba(255,255,255,.04);border-radius:99px}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--ice),var(--violet));border-radius:99px;border:2px solid rgba(4,6,12,.6)}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#bae6fd,#a78bfa)}
+body::before,body::after{content:"";position:fixed;z-index:0;border-radius:50%;filter:blur(90px);pointer-events:none;opacity:.55}
+body::before{width:52vw;height:52vw;background:radial-gradient(circle,rgba(56,189,248,.14),rgba(30,58,95,.10));top:-14vw;left:-12vw;animation:float1 20s ease-in-out infinite}
+body::after{width:44vw;height:44vw;background:radial-gradient(circle,rgba(139,124,246,.12),rgba(255,255,255,.04));bottom:-12vw;right:-10vw;animation:float2 24s ease-in-out infinite}
+@keyframes float1{50%{transform:translate(20vw,18vh) scale(1.15)}}
+@keyframes float2{50%{transform:translate(-18vw,-14vh) scale(1.1)}}
+
+#snow-bg,#snow-fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#snow-bg{z-index:0}
+#snow-fx{z-index:52}
+
+#app{position:relative;z-index:1;max-width:760px;margin:0 auto;padding:18px 16px calc(104px + env(safe-area-inset-bottom))}
+.screen{display:none;animation:fade .45s ease}.screen.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+#splash{position:fixed;inset:0;z-index:50;background:radial-gradient(100% 80% at 50% 0%,#0c1424,#04060c);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:42px;padding:30px;text-align:center;transition:opacity .6s ease,visibility .6s}
+#splash.hide{opacity:0;visibility:hidden}
+#splash h1{font-family:var(--display);font-weight:800;font-size:clamp(22px,6vw,34px);line-height:1.25;
+  background:linear-gradient(180deg,#fff,#9db8e8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.loader{width:min(78vw,320px)}
+.loader .track{height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;border:1px solid var(--stroke)}
+.loader .bar{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--ice),#fff)}
+.loader .pct{margin-top:10px;font-size:12px;color:var(--muted);letter-spacing:2px;text-transform:uppercase}
+
+.glass{background:var(--glass);backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);
+  border:1px solid var(--stroke);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card{padding:22px;margin:14px 0}
+.topbar{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.iconbtn{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:14px;background:var(--glass);border:1px solid var(--stroke);color:var(--txt);cursor:pointer;transition:.2s}
+.iconbtn:active{transform:scale(.92)}.iconbtn svg{width:20px;height:20px}
+.crumb{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.crumb b{color:var(--txt);font-weight:600}.crumb svg{width:14px;height:14px;opacity:.5}
+.title{font-family:var(--display);font-weight:700;font-size:22px;margin:6px 2px 2px}
+.subtitle{color:var(--muted);font-size:13px;margin:0 2px 14px}
+
+.snow-toggle{margin-left:auto;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;cursor:pointer;
+  background:linear-gradient(180deg,rgba(125,211,252,.18),rgba(139,124,246,.12));border:1px solid var(--stroke-2);color:var(--ice);transition:.25s;position:relative}
+.snow-toggle svg{width:20px;height:20px}
+.snow-toggle:active{transform:scale(.9)}
+.snow-toggle.off{color:var(--dim);background:var(--glass);border-color:var(--stroke)}
+.snow-toggle.off::after{content:"";position:absolute;width:26px;height:2px;background:var(--danger);border-radius:2px;transform:rotate(-45deg)}
+
+.main-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:26px}
+.shop-btn{display:flex;flex-direction:column;align-items:center;gap:12px;cursor:pointer;overflow:visible}
+.shop-btn .face{position:relative;width:100%;aspect-ratio:1/1;border-radius:24px;overflow:hidden;border:1px solid var(--stroke-2);box-shadow:var(--shadow);
+  background:url('fon.png') center/cover no-repeat,linear-gradient(180deg,#141c30,#0a0f1c);transition:transform .25s}
+.shop-btn:active .face{transform:scale(.96)}
+.shop-btn .face::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(125,211,252,.12),rgba(0,0,0,.38))}
+.shop-btn .face img{position:absolute;inset:0;margin:auto;width:62%;height:62%;object-fit:contain;z-index:2;filter:drop-shadow(0 8px 18px rgba(0,0,0,.6))}
+.shop-btn .label{font-size:13px;font-weight:600;letter-spacing:.3px}
+
+.field{margin:16px 0}
+.field label{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px}
+.input,.select-btn{width:100%;padding:15px 16px;border-radius:16px;background:rgba(0,0,0,.35);border:1px solid var(--stroke);color:var(--txt);font-family:var(--font);font-size:15px;outline:none;transition:.2s}
+.input:focus{border-color:var(--ice-2);background:rgba(0,0,0,.5);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
+.input::placeholder{color:var(--dim)}
+.select-btn{display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left}
+.select-btn.empty{color:var(--dim)}.select-btn svg{width:18px;height:18px;opacity:.6}
+
+.btn{width:100%;padding:16px;border:none;border-radius:18px;cursor:pointer;font-family:var(--font);font-weight:700;font-size:15px;letter-spacing:.4px;transition:transform .15s,opacity .2s;display:flex;align-items:center;justify-content:center;gap:10px;overflow:visible}
+.btn:active{transform:scale(.97)}.btn svg{width:18px;height:18px}
+.btn-primary{background:linear-gradient(180deg,#ffffff,#dbe7fb);color:#0a0f1c;box-shadow:0 10px 30px rgba(125,211,252,.16)}
+.btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--stroke)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+
+.pay-card{padding:24px;text-align:center}
+.total{font-family:var(--display);font-weight:800;font-size:30px;background:linear-gradient(90deg,#fff,var(--ice));-webkit-background-clip:text;background-clip:text;color:transparent}
+.total small{font-size:15px;color:var(--muted);font-weight:600;-webkit-text-fill-color:var(--muted)}
+.pay-note{color:var(--muted);font-size:13px;line-height:1.6;margin:14px 0}
+.cardnum{font-family:'Unbounded',monospace;font-size:19px;letter-spacing:2px;padding:14px;border-radius:14px;background:rgba(0,0,0,.4);border:1px dashed var(--stroke-2);display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;color:var(--ice)}
+.cardnum svg{width:16px;height:16px;opacity:.7}
+
+.drop{border:1.5px dashed var(--stroke-2);border-radius:18px;padding:26px 16px;text-align:center;color:var(--muted);cursor:pointer;transition:.2s;background:rgba(0,0,0,.25)}
+.drop:active{background:rgba(125,211,252,.06)}
+.drop svg{width:34px;height:34px;opacity:.75;margin-bottom:8px;color:var(--ice)}
+.drop .hint{font-size:12px;margin-top:6px;color:var(--dim)}
+.preview{margin-top:12px;border-radius:16px;overflow:hidden;border:1px solid var(--stroke-2);display:none;cursor:pointer;position:relative}
+.preview img{width:100%;display:block;max-height:280px;object-fit:cover}
+.preview .re{position:absolute;right:8px;bottom:8px;font-size:11px;padding:6px 10px;border-radius:99px;background:rgba(4,6,12,.75);border:1px solid var(--stroke-2);color:var(--ice)}
+.info-note{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(125,211,252,.06);border:1px solid var(--stroke);font-size:13px;color:var(--muted);line-height:1.6;text-align:left}
+.info-note b{color:var(--txt)}
+
+.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.car{cursor:pointer;border-radius:20px;overflow:hidden;border:1px solid var(--stroke);background:var(--glass);transition:transform .2s}
+.car:active{transform:scale(.97)}
+.car .img{position:relative;aspect-ratio:16/11;background:url('fon.png') center/cover no-repeat,linear-gradient(180deg,#141c30,#0a0f1c);display:grid;place-items:center}
+.car .img.plain{background:#0a0f1c}
+.car .img img{width:88%;height:88%;object-fit:contain;filter:drop-shadow(0 10px 16px rgba(0,0,0,.6))}
+.car .meta{padding:12px 13px 14px}
+.car .sku{font-size:11px;color:var(--dim);letter-spacing:1px;display:flex;align-items:center;gap:5px}
+.car .sku svg{width:12px;height:12px}
+.car .name{font-weight:700;font-size:15px;margin:6px 0 10px}
+.car .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.07);border:1px solid var(--stroke);color:var(--muted)}
+.tag.price{color:#04121f;background:linear-gradient(90deg,var(--ice),#bae6fd);border-color:transparent;font-weight:700}
+
+/* ===== МОИ ЗАЯВКИ ===== */
+.chips{display:flex;gap:8px;margin:4px 2px 14px;flex-wrap:wrap}
+.chip{padding:8px 14px;border-radius:99px;font-size:12px;font-weight:600;cursor:pointer;background:var(--glass);border:1px solid var(--stroke);color:var(--muted);transition:.2s}
+.chip.sel{background:linear-gradient(90deg,rgba(125,211,252,.22),rgba(139,124,246,.18));border-color:var(--stroke-2);color:#fff}
+.ord{display:flex;gap:12px;align-items:center;padding:14px;margin:10px 0;cursor:pointer;position:relative}
+.ord .th{width:54px;height:54px;flex:0 0 54px;border-radius:14px;overflow:hidden;border:1px solid var(--stroke-2);background:#0a0f1c;display:grid;place-items:center;color:var(--ice)}
+.ord .th img{width:100%;height:100%;object-fit:cover}
+.ord .th svg{width:22px;height:22px;opacity:.7}
+.ord .inf{flex:1;min-width:0}
+.ord .nm{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ord .mt{font-size:11px;color:var(--dim);margin-top:3px}
+.ord .pr{font-family:var(--display);font-weight:700;font-size:14px;color:var(--ice)}
+.ord .st{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:700;padding:4px 9px;border-radius:99px;margin-top:6px;
+  background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:var(--warn)}
+.ord .st::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--warn);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.ord .del{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:9px;display:grid;place-items:center;color:var(--dim);background:transparent;border:none;cursor:pointer}
+.ord .del:active{color:var(--danger)}
+.ord .del svg{width:14px;height:14px}
+.detail-img{width:100%;border-radius:16px;border:1px solid var(--stroke-2);margin:10px 0;max-height:300px;object-fit:cover}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:9px 2px;border-bottom:1px dashed var(--stroke)}
+.kv span{color:var(--muted)}.kv b{color:var(--txt);text-align:right}
+
+#nav{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(160%);z-index:30;display:flex;gap:8px;padding:8px;border-radius:24px;
+  background:rgba(10,15,28,.6);backdrop-filter:blur(26px) saturate(160%);-webkit-backdrop-filter:blur(26px) saturate(160%);border:1px solid var(--stroke-2);box-shadow:var(--shadow);transition:transform .5s cubic-bezier(.2,.9,.2,1)}
+#nav.show{transform:translateX(-50%) translateY(0)}
+.nav-item{position:relative;width:54px;height:50px;border-radius:18px;display:grid;place-items:center;color:var(--muted);cursor:pointer;transition:.2s}
+.nav-item svg{width:24px;height:24px}
+.nav-item.active{color:#fff;background:linear-gradient(180deg,rgba(125,211,252,.2),rgba(139,124,246,.14))}
+.badge{position:absolute;top:6px;right:8px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:none;align-items:center;justify-content:center;border:2px solid #0a0f1c}
+.badge.show{display:flex}
+.badge.ice{background:var(--ice-2);color:#04121f}
+
+.chat-head{display:flex;align-items:center;gap:12px;padding:14px 16px;margin-bottom:8px}
+.chat-head .ava{width:46px;height:46px;border-radius:50%;overflow:hidden;border:1px solid var(--stroke-2);background:#111;flex:0 0 46px}
+.chat-head .ava img{width:100%;height:100%;object-fit:cover}
+.chat-head .who{font-weight:700}.chat-head .st{font-size:12px;color:var(--ok)}
+.chat-list{display:flex;flex-direction:column;gap:10px;padding:6px 2px 10px;min-height:38vh;max-height:50vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(125,211,252,.45) rgba(255,255,255,.04)}
+.msg{max-width:82%;padding:13px 15px;border-radius:18px;font-size:14px;line-height:1.5;animation:fade .3s ease;word-break:break-word}
+.msg.bot{align-self:flex-start;background:var(--glass-2);border:1px solid var(--stroke);border-bottom-left-radius:6px}
+.msg.me{align-self:flex-end;background:linear-gradient(180deg,#fff,#dbe7fb);color:#0a0f1c;border-bottom-right-radius:6px}
+.msg .t{display:block;margin-top:6px;font-size:10px;color:var(--dim)}
+.msg.me .t{color:#556}
+.chat-input{display:flex;gap:10px;margin-top:10px}
+.chat-input .input{flex:1}
+.chat-input .send{width:52px;flex:0 0 52px;border-radius:16px;border:none;background:linear-gradient(180deg,#fff,#dbe7fb);color:#0a0f1c;display:grid;place-items:center;cursor:pointer}
+.chat-input .send svg{width:20px;height:20px}
+.chat-hint{font-size:11px;color:var(--dim);margin-top:10px;text-align:center;line-height:1.5}
+
+.sheet-wrap{position:fixed;inset:0;z-index:40;display:none;align-items:flex-end;justify-content:center}
+.sheet-wrap.open{display:flex}
+.sheet-bg{position:absolute;inset:0;background:rgba(2,4,10,.65);backdrop-filter:blur(3px)}
+.sheet{position:relative;width:100%;max-width:760px;max-height:82vh;overflow-y:auto;background:rgba(12,18,32,.9);backdrop-filter:blur(30px) saturate(160%);border:1px solid var(--stroke-2);border-bottom:none;border-radius:28px 28px 0 0;padding:22px 18px calc(26px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .35s cubic-bezier(.2,.9,.2,1);scrollbar-width:thin;scrollbar-color:rgba(125,211,252,.45) transparent}
+.sheet-wrap.open .sheet{transform:none}
+.sheet h3{font-family:var(--display);font-size:17px;text-align:center;margin-bottom:6px}
+.sheet .grab{width:42px;height:4px;border-radius:99px;background:var(--stroke-2);margin:0 auto 16px}
+.levels{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.level{padding:14px 0;border-radius:14px;background:var(--glass);border:1px solid var(--stroke);color:var(--txt);font-weight:700;cursor:pointer;text-align:center;transition:.15s}
+.level small{display:block;font-size:10px;color:var(--muted);font-weight:500;margin-top:3px}
+.level.sel{background:linear-gradient(180deg,#fff,#dbe7fb);color:#0a0f1c;border-color:#fff}
+.level.sel small{color:#334}
+.opts{display:flex;flex-direction:column;gap:10px}
+.opt{padding:16px;border-radius:16px;background:var(--glass);border:1px solid var(--stroke);cursor:pointer;font-weight:600;text-align:center}
+.opt.sel{border-color:var(--ice);background:rgba(125,211,252,.1)}
+
+.modal{position:fixed;inset:0;z-index:45;display:none;align-items:center;justify-content:center;padding:24px}
+.modal.open{display:flex}
+.modal .mbg{position:absolute;inset:0;background:rgba(2,4,10,.5);backdrop-filter:blur(10px)}
+.modal .mbox{position:relative;max-width:340px;text-align:center;padding:30px 24px;border-radius:26px;background:rgba(255,255,255,.08);backdrop-filter:blur(28px) saturate(160%);border:1px solid var(--stroke-2);box-shadow:var(--shadow);animation:fade .4s ease}
+.modal .mbox svg{width:46px;height:46px;opacity:.9;margin-bottom:14px;color:var(--ice)}
+.modal .mbox p{font-size:15px;line-height:1.6;white-space:pre-line}
+.modal .mbox .btn{margin-top:14px}
+
+#toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%) translateY(20px);z-index:60;opacity:0;pointer-events:none;padding:13px 18px;border-radius:14px;background:rgba(10,15,28,.92);backdrop-filter:blur(20px);border:1px solid var(--stroke-2);font-size:13px;transition:.3s;max-width:86vw;text-align:center;display:flex;align-items:center;gap:12px}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+#toast button{border:none;background:linear-gradient(90deg,var(--ice),#bae6fd);color:#04121f;font-weight:700;font-size:12px;padding:7px 12px;border-radius:99px;cursor:pointer;font-family:var(--font)}
+
+.empty-state{text-align:center;color:var(--dim);padding:54px 20px;font-size:14px;line-height:1.6}
+.empty-state svg{width:48px;height:48px;opacity:.45;margin-bottom:14px;color:var(--ice)}
+
+/* ===== СУГРОБЫ НА КНОПКАХ ===== */
+.snowable{position:relative}
+.snowcap{position:absolute;left:-3%;width:106%;top:0;height:18px;pointer-events:none;z-index:5;
+  transform:translateY(-100%) scaleY(var(--s,0));transform-origin:50% 100%;
+  transition:transform .7s cubic-bezier(.2,.9,.25,1);will-change:transform;
+  filter:drop-shadow(0 3px 4px rgba(15,35,80,.4))}
+.snowcap svg{width:100%;height:100%;display:block}
+.snowcap .tw{animation:tw 2.4s ease-in-out infinite}
+.snowcap .tw2{animation:tw 3.1s .8s ease-in-out infinite}
+@keyframes tw{0%,100%{opacity:.15}50%{opacity:.95}}
+@media (prefers-reduced-motion:reduce){
+  body::before,body::after,.snowcap .tw,.snowcap .tw2{animation:none}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="capg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe0ff"/>
+  </linearGradient>
+</defs></svg>
+
+<canvas id="snow-bg"></canvas>
+
+<div id="splash">
+  <h1>Добро пожаловать в Онлайн магазин BLESS TEST!</h1>
+  <div class="loader"><div class="track"><div class="bar" id="bar"></div></div><div class="pct" id="pct">Загрузка…</div></div>
+</div>
+
+<div id="app">
+
+  <!-- MAIN -->
+  <section class="screen" id="s-main">
+    <div class="topbar">
+      <div class="crumb" style="font-family:var(--display);font-weight:700;font-size:16px;color:#fff">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="18" height="18"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/></svg>
+        BLESS TEST
+      </div>
+      <div class="snow-toggle" id="snow-toggle" onclick="toggleSnow()" title="Снег вкл/выкл">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-2.5 2.5M12 2l2.5 2.5M12 22l-2.5-2.5M12 22l2.5-2.5M4 6l3.5.5M4 6l.5 3.5M20 18l-3.5-.5M20 18l-.5-3.5M20 6l-3.5.5M20 6l-.5 3.5M4 18l3.5-.5M4 18l.5-3.5"/></svg>
+      </div>
+    </div>
+    <div class="main-grid">
+      <div class="shop-btn snowable" onclick="go('s-admin')"><div class="face"><img src="Adm.png" alt=""></div><div class="label">купить админку</div></div>
+      <div class="shop-btn snowable" onclick="openCatalog()"><div class="face"><img src="car.png" alt=""></div><div class="label">купить тс</div></div>
+    </div>
+    <div class="info-note" style="margin-top:22px">❄️ Зимний сезон: скидки на админки 1–5 уровней. Скриншот оплаты загружается прямо в магазине и сразу уходит администратору.</div>
+  </section>
+
+  <!-- ADMIN FORM -->
+  <section class="screen" id="s-admin">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><span onclick="goRoot('s-main')" style="cursor:pointer">Главная</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg><b>Админка</b></div>
+    </div>
+    <div class="title">Оформление заказа</div>
+    <div class="subtitle">Заполните анкету для выдачи админ‑панели</div>
+    <div class="glass card">
+      <div class="field"><label>Ваше имя в игре</label><input class="input" id="a-nick" placeholder="Введите ник"></div>
+      <div class="field"><label>Сервер</label>
+        <button class="select-btn empty snowable" id="a-server" onclick="openSheet('server')">Выберите сервер<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button></div>
+      <div class="field"><label>Уровень админки</label>
+        <button class="select-btn empty snowable" id="a-level" onclick="openSheet('level')">Выберите уровень (1–13)<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button></div>
+      <button class="btn btn-primary snowable" onclick="toAdminPay()" style="margin-top:8px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        Оплатить</button>
+    </div>
+  </section>
+
+  <!-- ADMIN PAY -->
+  <section class="screen" id="s-adminpay">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><b>Оплата</b></div>
+    </div>
+    <div class="glass pay-card">
+      <div class="subtitle" style="margin:0 0 4px">Итог :</div>
+      <div class="total"><span id="ap-sum">0</span> <small>₽</small></div>
+      <p class="pay-note">Переведите итоговую сумму на карту ниже</p>
+      <div class="cardnum snowable" onclick="copyCard()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        <span class="cardnum-text"></span></div>
+      <div class="field" style="text-align:left;margin-top:18px"><label>От кого перевод</label><input class="input" id="ap-from" placeholder="Имя держателя карты"></div>
+      <div class="field" style="text-align:left">
+        <label>Скриншот оплаты</label>
+        <div class="drop" id="ap-drop" onclick="document.getElementById('ap-file').click()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4m0 0L8 8m4-4l4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <div>Загрузить скриншот перевода</div><div class="hint">JPG / PNG / HEIC — сожмём автоматически</div>
+        </div>
+        <input type="file" id="ap-file" accept="image/*" hidden>
+        <div class="preview" id="ap-prev" onclick="document.getElementById('ap-file').click()"><img id="ap-img" alt=""><span class="re">заменить</span></div>
+      </div>
+      <div class="info-note">📎 Скриншот уйдёт администратору <b>вместе с заявкой</b>. Ответ придёт в чат с ботом.</div>
+      <button class="btn btn-primary snowable" id="ap-send" onclick="submitAdmin()" style="margin-top:16px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        Я оплатил — отправить заявку</button>
+    </div>
+  </section>
+
+  <!-- CATALOG -->
+  <section class="screen" id="s-catalog">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><span onclick="goRoot('s-main')" style="cursor:pointer">Главная</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg><b>Транспорт</b></div>
+    </div>
+    <div class="title">Каталог ТС</div>
+    <div class="subtitle">Выберите автомобиль для покупки</div>
+    <div class="catalog" id="catalog"></div>
+  </section>
+
+  <!-- CAR FORM -->
+  <section class="screen" id="s-carform">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><span onclick="navBack()" style="cursor:pointer">Транспорт</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg><b id="cf-name">ТС</b></div>
+    </div>
+    <div class="title">Оформление заказа</div>
+    <div class="subtitle">Заполните данные аккаунта для выдачи</div>
+    <div class="glass card">
+      <div class="field"><label>Ваш ник в игре</label><input class="input" id="c-nick" placeholder="Введите ник"></div>
+      <div class="field"><label>Ваше имя</label><input class="input" id="c-name" placeholder="Введите имя"></div>
+      <div class="field"><label>Ваш сервер</label>
+        <button class="select-btn empty snowable" id="c-server" onclick="openSheet('cserver')">Выберите сервер<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button></div>
+      <button class="btn btn-primary snowable" onclick="toCarPay()" style="margin-top:8px">Далее</button>
+    </div>
+  </section>
+
+  <!-- CAR PAY -->
+  <section class="screen" id="s-carpay">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><b>Оплата</b></div>
+    </div>
+    <div class="glass pay-card">
+      <div class="subtitle" style="margin:0 0 4px">Итоговая сумма</div>
+      <div class="total">199 <small>₽</small></div>
+      <p class="pay-note">Переведите деньги на карту ниже</p>
+      <div class="cardnum snowable" onclick="copyCard()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        <span class="cardnum-text"></span></div>
+      <div class="field" style="text-align:left;margin-top:18px">
+        <label>Скриншот оплаты</label>
+        <div class="drop" id="cp-drop" onclick="document.getElementById('cp-file').click()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4m0 0L8 8m4-4l4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <div>Загрузить скриншот перевода</div><div class="hint">JPG / PNG / HEIC — сожмём автоматически</div>
+        </div>
+        <input type="file" id="cp-file" accept="image/*" hidden>
+        <div class="preview" id="cp-prev" onclick="document.getElementById('cp-file').click()"><img id="cp-img" alt=""><span class="re">заменить</span></div>
+      </div>
+      <div class="info-note">📎 Скриншот уйдёт администратору <b>вместе с заявкой</b>. Ответ придёт в чат с ботом.</div>
+      <button class="btn btn-primary snowable" id="cp-send" onclick="submitCar()" style="margin-top:16px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+        Я оплатил — отправить заявку</button>
+    </div>
+  </section>
+
+  <!-- ORDERS -->
+  <section class="screen" id="s-orders">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><b>Мои заявки</b></div>
+    </div>
+    <div class="title">Мои заявки</div>
+    <div class="subtitle">Статус выдачи приходит в чат с ботом</div>
+    <div class="chips">
+      <div class="chip sel" data-f="all" onclick="setFilter('all')">Все</div>
+      <div class="chip" data-f="admin" onclick="setFilter('admin')">Админки</div>
+      <div class="chip" data-f="car" onclick="setFilter('car')">Транспорт</div>
+    </div>
+    <div id="orders-list"></div>
+  </section>
+
+  <!-- CHAT -->
+  <section class="screen" id="s-chat">
+    <div class="topbar">
+      <div class="iconbtn snowable" onclick="navBack()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></div>
+      <div class="crumb"><b>Сообщения</b></div>
+    </div>
+    <div class="glass chat-head">
+      <div class="ava"><img src="logo.png" alt=""></div>
+      <div><div class="who">BLESS инфо</div><div class="st">онлайн</div></div>
+    </div>
+    <div class="glass card" style="padding:14px">
+      <div class="chat-list" id="chat-list"></div>
+      <div class="chat-input">
+        <input class="input" id="chat-text" placeholder="Сообщение…">
+        <button class="send snowable" onclick="sendChatMsg()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
+      </div>
+      <div class="chat-hint">Отправка сообщения закрывает магазин.<br>Ответ администратора придёт в чат с ботом.</div>
+    </div>
+  </section>
+
+</div>
+
+<nav id="nav">
+  <div class="nav-item snowable active" onclick="goRoot('s-main')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 11l9-7 9 7v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/></svg>
+  </div>
+  <div class="nav-item snowable" onclick="openOrders()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 2h9l5 5v15H6zM15 2v5h5M9 12h6M9 16h6"/></svg>
+    <span class="badge ice" id="badge-orders">0</span>
+  </div>
+  <div class="nav-item snowable" onclick="openChat()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20l1-4.1A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></svg>
+    <span class="badge" id="badge">0</span>
+  </div>
+</nav>
+
+<div class="sheet-wrap" id="sheet">
+  <div class="sheet-bg" onclick="closeSheet()"></div>
+  <div class="sheet"><div class="grab"></div><div id="sheet-body"></div></div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="mbg"></div>
+  <div class="mbox">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 6L9 17l-5-5"/></svg>
+    <p id="modal-text"></p>
+    <button class="btn btn-primary snowable" id="modal-ok" onclick="modalOk()">Понятно</button>
+    <button class="btn btn-ghost" onclick="closeModal()">Закрыть</button>
+  </div>
+</div>
+
+<div id="toast"><span id="toast-text"></span><button id="toast-action" style="display:none"></button></div>
+
+<canvas id="snow-fx"></canvas>
+
+<script>
+/* ================== КОНФИГ ================== */
+const API_BASE = "";
+const CARD    = "2202 2088 3620 4009";
+const PRICES  = {1:79,2:99,3:139,4:179,5:199,6:239,7:279,8:319,9:369,10:399,11:499,12:799,13:1299};
+const SERVERS = ["BLESS TEST"];
+const CARS = [
+  {id:28785,name:"Rimac Nevera",       img:"rimac.png",   plain:true},
+  {id:28784,name:"Tesla Roadster",     img:"roadster.png"},
+  {id:28783,name:"Koenig Sadar Spear", img:"koening.png"},
+  {id:28782,name:"718 Ceman",          img:"718.png"},
+  {id:28781,name:"Kenwow 900L",        img:"kenwow.png"},
+  {id:28780,name:"Aura Tronus Dacar",  img:"aura.png"},
+  {id:28779,name:"Koenig XR",          img:"xr.png"},
+];
+
+/* ================== TELEGRAM ================== */
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+tg?.setHeaderColor?.("#04060c");
+tg?.setBottomBarColor?.("#04060c");
+tg?.disableVerticalSwipes?.();
+const USER = tg?.initDataUnsafe?.user;
+const haptic = k => { try{ tg?.HapticFeedback?.impactOccurred?.(k||"light"); }catch(_){} };
+
+/* ================== UTILS / STATE ================== */
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+let tt,toastFn=null;
+function toast(m,action){
+  const t=document.getElementById("toast"),b=document.getElementById("toast-action");
+  document.getElementById("toast-text").textContent=m;
+  toastFn=action?action.fn:null;
+  if(action){b.style.display="inline-block";b.textContent=action.label;b.onclick=()=>{t.classList.remove("show");const f=toastFn;toastFn=null;if(f)f();};}
+  else b.style.display="none";
+  t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),action?5200:2600);
+}
+let state={};
+try{ state=JSON.parse(localStorage.getItem("bless_state")||"{}"); }catch(_){ state={}; }
+state.orders=state.orders||[]; state.chat=state.chat||[]; state.unread=state.unread||0;
+function save(){ try{ localStorage.setItem("bless_state",JSON.stringify(state)); }catch(_){} }
+let draft={},sending=false,ordersFilter="all";
+
+/* ================== СНЕГ: фон + сугробы на кнопках ================== */
+const Snow=(()=>{
+  const bg=document.getElementById("snow-bg"),fx=document.getElementById("snow-fx");
+  const bctx=bg.getContext("2d"),fctx=fx.getContext("2d");
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let W=0,H=0,DPR=1,flakes=[],bursts=[],caps=[],raf=null,last=0,t=0,gust=0,gustT=0;
+  let enabled=true,intensity=1,ground=0,snowTime=0;
+  try{ enabled=localStorage.getItem("bless_snow")!=="0"; }catch(_){}
+  const rnd=(a,b)=>a+Math.random()*(b-a);
+
+  function makeFlake(fg){
+    const r=fg?rnd(2.2,4.2):rnd(.8,2.6);
+    return {x:rnd(0,W),y:rnd(-H,H),r,vy:(fg?rnd(55,95):rnd(22,55))*(reduced?.5:1),
+      ph:rnd(0,6.28),sw:rnd(.4,1.4),a:fg?rnd(.55,.9):rnd(.3,.85),fg};
+  }
+  function resize(){
+    W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio||1,2);
+    [bg,fx].forEach(c=>{c.width=W*DPR;c.height=H*DPR;});
+    bctx.setTransform(DPR,0,0,DPR,0,0);fctx.setTransform(DPR,0,0,DPR,0,0);
+    const target=Math.max(50,Math.min(reduced?70:210,Math.round(W*H/9000)));
+    while(flakes.length<target)flakes.push(makeFlake(flakes.length%8===0));
+    flakes.length=target;
+  }
+  const CAP_SVG='<svg viewBox="0 0 100 20" preserveAspectRatio="none">'+
+    '<path d="M0 20V13Q5 7 12 10Q18 12 24 8Q31 3 40 8Q48 12 56 7Q64 3 72 8Q80 12 88 8Q95 5 100 11V20Z" fill="url(#capg)"/>'+
+    '<path d="M0 20V15Q8 11 16 13Q26 15 34 11Q44 7 54 11Q64 15 74 11Q84 8 92 12Q97 14 100 13V20Z" fill="#fff" opacity=".92"/>'+
+    '<circle class="tw" cx="22" cy="9" r="1.1" fill="#fff"/><circle class="tw2" cx="71" cy="8" r="1" fill="#fff"/></svg>';
+  function registerCaps(){
+    document.querySelectorAll(".snowable").forEach(el=>{
+      if(el.querySelector(":scope > .snowcap"))return;
+      const cap=document.createElement("div");cap.className="snowcap";cap.innerHTML=CAP_SVG;
+      el.appendChild(cap);
+      const max=rnd(.75,1);
+      caps.push({el,cap,level:rnd(.18,.45)*max,max,rate:max/rnd(110,190)});
+    });
+  }
+  function shed(el){
+    if(!enabled)return;
+    const c=caps.find(c=>c.el===el);if(!c||c.level<.06)return;
+    const r=el.getBoundingClientRect();if(!r.width)return;
+    const n=Math.round(8+c.level*12);
+    for(let i=0;i<n;i++){
+      bursts.push({x:r.left+rnd(0,r.width),y:r.top+rnd(-6,2),vx:rnd(-70,70),vy:rnd(-160,-40),
+        r:rnd(1,3),life:rnd(.6,1.05),max:1});
+    }
+    c.level*=.12;c.cap.style.setProperty("--s",c.level.toFixed(3));
+    haptic("light");
+  }
+  document.addEventListener("pointerdown",e=>{
+    const el=e.target.closest(".snowable");if(el)shed(el);
+  },{capture:true,passive:true});
+
+  function drawGround(){
+    const target=enabled?Math.min(1,snowTime/140):0;
+    ground+=(target-ground)*.02;
+    if(ground<.02)return;
+    const h=5+ground*24;
+    const g=bctx.createLinearGradient(0,H-h,0,H);
+    g.addColorStop(0,"rgba(255,255,255,.95)");g.addColorStop(1,"rgba(190,215,255,.85)");
+    bctx.fillStyle=g;bctx.beginPath();bctx.moveTo(0,H);
+    bctx.lineTo(0,H-h*.7);
+    for(let x=0;x<=W;x+=W/6){
+      bctx.quadraticCurveTo(x+W/12,H-h*(0.9+0.35*Math.sin(x*.013+1.7)),x+W/6,H-h*.72);
+    }
+    bctx.lineTo(W,H);bctx.closePath();bctx.fill();
+  }
+  function step(ts){
+    raf=requestAnimationFrame(step);
+    if(!last)last=ts;
+    let dt=Math.min(50,ts-last);last=ts;const d=dt/1000;t+=dt;
+    intensity+=((enabled?1:0)-intensity)*.04;
+    if(enabled)snowTime+=d;
+    gustT-=d;if(gustT<=0){gust=rnd(-1,1)*(reduced?.2:1);gustT=rnd(4,9);}
+    const wind=Math.sin(t*.00025)*.5+gust;
+
+    bctx.clearRect(0,0,W,H);fctx.clearRect(0,0,W,H);
+    if(intensity>.02){
+      drawGround();
+      for(const f of flakes){
+        f.ph+=d*f.sw;
+        f.x+=(Math.sin(f.ph)*14+wind*(f.fg?34:18))*d;
+        f.y+=f.vy*d;
+        if(f.y>H+8){f.y=-8;f.x=rnd(0,W);}
+        if(f.x<-10)f.x=W+8;else if(f.x>W+10)f.x=-8;
+        const ctx=f.fg?fctx:bctx;
+        ctx.globalAlpha=f.a*intensity;
+        ctx.fillStyle="#fff";
+        ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,6.283);ctx.fill();
+      }
+      bctx.globalAlpha=1;fctx.globalAlpha=1;
+      for(let i=bursts.length-1;i>=0;i--){
+        const p=bursts[i];p.life-=d;
+        if(p.life<=0){bursts.splice(i,1);continue;}
+        p.vy+=520*d;p.x+=p.vx*d;p.y+=p.vy*d;
+        fctx.globalAlpha=Math.max(0,p.life/p.max)*.95;
+        fctx.fillStyle="#fff";fctx.beginPath();fctx.arc(p.x,p.y,p.r,0,6.283);fctx.fill();
+      }
+      fctx.globalAlpha=1;
+    }
+    for(const c of caps){
+      const tgt=enabled?Math.min(c.max,c.level+c.rate*d):0;
+      if(enabled)c.level=tgt;else c.level+=(0-c.level)*.05;
+      if(Math.abs((c._s||0)-c.level)>.02){c._s=c.level;c.cap.style.setProperty("--s",c.level.toFixed(3));}
+    }
+  }
+  function start(){if(!raf){last=0;raf=requestAnimationFrame(step);}}
+  function stop(){if(raf){cancelAnimationFrame(raf);raf=null;}}
+  document.addEventListener("visibilitychange",()=>document.hidden?stop():start());
+  let rT;addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(resize,150);});
+  function setEnabled(v){
+    enabled=v;try{localStorage.setItem("bless_snow",v?"1":"0");}catch(_){}
+    document.getElementById("snow-toggle").classList.toggle("off",!v);
+  }
+  resize();registerCaps();setEnabled(enabled);start();
+  return {setEnabled,isEnabled:()=>enabled,refresh:registerCaps};
+})();
+function toggleSnow(){Snow.setEnabled(!Snow.isEnabled());haptic("light");toast(Snow.isEnabled()?"❄️ Снег включён":"Снег выключен");}
+
+/* ================== NAVIGATION ================== */
+let screenStack=["s-main"];
+function go(id,push=true){
+  document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+  document.querySelectorAll(".nav-item").forEach(n=>n.classList.remove("active"));
+  const nav=document.querySelectorAll(".nav-item");
+  if(id==="s-chat"){nav[2].classList.add("active");markRead();}
+  else if(id==="s-orders"){nav[1].classList.add("active");renderOrders();}
+  else nav[0].classList.add("active");
+  if(push&&screenStack[screenStack.length-1]!==id)screenStack.push(id);
+  window.scrollTo(0,0);syncBackBtn();
+}
+function navBack(){
+  if(screenStack.length>1){screenStack.pop();go(screenStack[screenStack.length-1],false);}
+  else go("s-main",false);
+}
+function goRoot(id){screenStack=[id];go(id,false);}
+function goBack(){
+  if(document.getElementById("sheet").classList.contains("open"))return closeSheet();
+  if(document.getElementById("modal").classList.contains("open"))return closeModal();
+  navBack();
+}
+function syncBackBtn(){
+  if(!tg?.BackButton)return;
+  const deep=screenStack.length>1
+    ||document.getElementById("sheet").classList.contains("open")
+    ||document.getElementById("modal").classList.contains("open");
+  deep?tg.BackButton.show():tg.BackButton.hide();
+}
+tg?.BackButton?.onClick(goBack);
+
+/* ================== SPLASH ================== */
+(function(){
+  const bar=document.getElementById("bar"),pct=document.getElementById("pct");
+  let p=0;const t=setInterval(()=>{
+    p+=Math.random()*4+1.5;if(p>=100){p=100;clearInterval(t);}
+    bar.style.width=p+"%";pct.textContent=Math.floor(p)+"%";
+    if(p>=100){setTimeout(()=>{document.getElementById("splash").classList.add("hide");goRoot("s-main");showNav();},400);}
+  },90);
+})();
+
+/* ================== SHEET ================== */
+let sheetMode="";
+function openSheet(mode){
+  sheetMode=mode;const b=document.getElementById("sheet-body");
+  if(mode==="level"){
+    b.innerHTML="<h3>Уровень админки</h3><div class='levels'>"+
+      Object.keys(PRICES).map(l=>`<div class="level ${draft.level==l?'sel':''}" onclick="pickLevel(${l})">${l}<small>${PRICES[l]}₽</small></div>`).join("")+"</div>";
+  }else{
+    b.innerHTML="<h3>Сервер</h3><div class='opts'>"+
+      SERVERS.map((s,i)=>`<div class="opt ${draft.server===s?'sel':''}" onclick="pickServer(${i})">${esc(s)}</div>`).join("")+"</div>";
+  }
+  document.getElementById("sheet").classList.add("open");syncBackBtn();
+}
+function showSheet(html){document.getElementById("sheet-body").innerHTML=html;document.getElementById("sheet").classList.add("open");syncBackBtn();}
+function closeSheet(){document.getElementById("sheet").classList.remove("open");syncBackBtn();}
+function pickLevel(l){draft.level=l;const el=document.getElementById("a-level");el.classList.remove("empty");el.firstChild.textContent=`Уровень ${l} — ${PRICES[l]} ₽`;closeSheet();haptic();}
+function pickServer(i){const s=SERVERS[i];draft.server=s;const el=document.getElementById(sheetMode==="cserver"?"c-server":"a-server");el.classList.remove("empty");el.firstChild.textContent=s;closeSheet();haptic();}
+
+/* ================== ADMIN FLOW ================== */
+function toAdminPay(){
+  const nick=document.getElementById("a-nick").value.trim();
+  if(!nick)return toast("Укажите имя в игре");
+  if(!draft.server)return toast("Выберите сервер");
+  if(!draft.level)return toast("Выберите уровень");
+  draft.type="admin";draft.nick=nick;
+  document.getElementById("ap-sum").textContent=PRICES[draft.level];
+  go("s-adminpay");
+}
+async function submitAdmin(){
+  const from=document.getElementById("ap-from").value.trim();
+  if(!from)return toast("Укажите, от кого перевод");
+  if(!draft.file)return toast("Загрузите скриншот оплаты");
+  await sendOrder({type:"admin",nick:draft.nick,server:draft.server,level:draft.level,price:PRICES[draft.level],from},"ap-send");
+}
+
+/* ================== CATALOG / CAR ================== */
+function openCatalog(){renderCatalog();go("s-catalog");}
+function renderCatalog(){
+  document.getElementById("catalog").innerHTML=CARS.map((c,i)=>`
+    <div class="car" onclick="pickCar(${i})">
+      <div class="img ${c.plain?'plain':''}"><img src="${esc(c.img)}" alt="${esc(c.name)}"></div>
+      <div class="meta">
+        <div class="sku"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>ID ${c.id}</div>
+        <div class="name">${esc(c.name)}</div>
+        <div class="row"><span class="tag price">199 ₽</span><span class="tag">BLESS TEST</span></div>
+      </div>
+    </div>`).join("");
+}
+function pickCar(i){const c=CARS[i];if(!c)return;draft={carName:c.name};document.getElementById("cf-name").textContent=c.name;go("s-carform");haptic();}
+function toCarPay(){
+  const nick=document.getElementById("c-nick").value.trim();
+  const nm=document.getElementById("c-name").value.trim();
+  if(!nick)return toast("Укажите ник в игре");
+  if(!nm)return toast("Укажите имя");
+  if(!draft.server)return toast("Выберите сервер");
+  draft.type="car";draft.nick=nick;draft.realname=nm;
+  go("s-carpay");
+}
+async function submitCar(){
+  if(!draft.file)return toast("Загрузите скриншот оплаты");
+  await sendOrder({type:"car",nick:draft.nick,realname:draft.realname,server:draft.server,carName:draft.carName,price:199},"cp-send");
+}
+
+/* ================== ФОТО: выбор + сжатие в JPEG ================== */
+async function loadBitmap(file){
+  if(typeof createImageBitmap==="function"){
+    try{return await createImageBitmap(file,{imageOrientation:"from-blob"});}catch(_){}
+    try{return await createImageBitmap(file);}catch(_){}
+  }
+  return await new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file);const img=new Image();
+    img.onload=()=>{URL.revokeObjectURL(url);res(img);};
+    img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("bad image"));};
+    img.src=url;
+  });
+}
+async function processImage(file){
+  const bmp=await loadBitmap(file);
+  const max=1600,s=Math.min(1,max/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(bmp.width*s));c.height=Math.max(1,Math.round(bmp.height*s));
+  c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+  bmp.close?.();
+  let blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.9));
+  if(blob&&blob.size>9*1024*1024)blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.7));
+  if(!blob)throw new Error("encode");
+  const tc=document.createElement("canvas"),ts=Math.min(1,120/Math.max(c.width,c.height));
+  tc.width=Math.max(1,Math.round(c.width*ts));tc.height=Math.max(1,Math.round(c.height*ts));
+  tc.getContext("2d").drawImage(c,0,0,tc.width,tc.height);
+  return {file:new File([blob],"payment.jpg",{type:"image/jpeg"}),
+          thumb:tc.toDataURL("image/jpeg",.6),
+          preview:c.toDataURL("image/jpeg",.85)};
+}
+function bindUpload(dropId,fileId,prevId,imgId){
+  document.getElementById(fileId).addEventListener("change",async e=>{
+    const f=e.target.files[0];if(!f)return;
+    if(f.type&&!f.type.startsWith("image/"))return toast("Выберите изображение");
+    if(f.size>25*1024*1024)return toast("Файл больше 25 МБ");
+    toast("Обрабатываем фото…");
+    try{
+      const p=await processImage(f);
+      draft.file=p.file;draft.thumb=p.thumb;
+      document.getElementById(imgId).src=p.preview;
+      document.getElementById(prevId).style.display="block";
+      document.getElementById(dropId).style.display="none";
+      haptic();toast("Скриншот готов к отправке ✓");
+    }catch(_){
+      if(/jpeg|png|webp/.test(f.type)){draft.file=f;draft.thumb=null;
+        document.getElementById(imgId).src=URL.createObjectURL(f);
+        document.getElementById(prevId).style.display="block";
+        document.getElementById(dropId).style.display="none";
+        toast("Фото загружено");}
+      else toast("Не удалось прочитать фото. Попробуйте другое");
+    }
+    e.target.value="";
+  });
+}
+bindUpload("ap-drop","ap-file","ap-prev","ap-img");
+bindUpload("cp-drop","cp-file","cp-prev","cp-img");
+
+/* ================== ОТПРАВКА ЗАЯВКИ С ФОТО ================== */
+async function sendOrder(order,btnId){
+  if(sending)return;
+  sending=true;const btn=document.getElementById(btnId);btn.disabled=true;
+  toast("Отправляем заявку…");
+  try{
+    const fd=new FormData();
+    fd.append("photo",draft.file,draft.file.name||"payment.jpg");
+    fd.append("order",JSON.stringify(order));
+    fd.append("initData",tg?.initData||"");
+    fd.append("uid",USER?.id||"");
+    const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),60000);
+    const res=await fetch(API_BASE+"/api/order",{method:"POST",body:fd,signal:ctrl.signal});
+    clearTimeout(timer);
+    const j=await res.json().catch(()=>({}));
+    if(!res.ok||!j.ok)throw new Error(j.error||("HTTP "+res.status));
+
+    state.orders.unshift({...order,id:j.order_id,ts:Date.now(),status:"sent",thumb:draft.thumb||null});
+    if(state.orders.length>20)state.orders.length=20;
+    addBotMsg(`✅ Заявка #${j.order_id} отправлена администратору вместе со скриншотом. Ответ придёт в чат с ботом.`);
+    save();updateOrdersBadge();showNav();resetDraft();goRoot("s-main");
+    try{tg?.HapticFeedback?.notificationOccurred?.("success");}catch(_){}
+    if(j.delivered>0){
+      openModal(`✅ Заявка #${j.order_id} отправлена!\n\nАдминистратор проверит оплату и выдаст товар. Ответ придёт в чат с ботом.`,"📨 Открыть чат с ботом",()=>tg?.close?.());
+    }else{
+      openModal(`⚠️ Заявка #${j.order_id} сохранена, но админы пока не в сети.\n\nМы доставим её, как только они появятся. Если срочно — напишите в поддержку.`,"Понятно",null);
+    }
+  }catch(e){
+    toast(e.name==="AbortError"?"Сервер не отвечает. Попробуйте ещё раз":("Ошибка: "+e.message));
+  }finally{sending=false;btn.disabled=false;}
+}
+function resetDraft(){
+  draft={};
+  ["a-nick","ap-from","c-nick","c-name"].forEach(id=>{const e=document.getElementById(id);if(e)e.value="";});
+  const al=document.getElementById("a-level");al.classList.add("empty");al.firstChild.textContent="Выберите уровень (1–13)";
+  ["a-server","c-server"].forEach(id=>{const e=document.getElementById(id);e.classList.add("empty");e.firstChild.textContent="Выберите сервер";});
+  ["ap-prev","cp-prev"].forEach(i=>document.getElementById(i).style.display="none");
+  ["ap-drop","cp-drop"].forEach(i=>document.getElementById(i).style.display="block");
+}
+
+/* ================== МОИ ЗАЯВКИ ================== */
+function openOrders(){go("s-orders");}
+function setFilter(f){ordersFilter=f;document.querySelectorAll(".chip").forEach(c=>c.classList.toggle("sel",c.dataset.f===f));renderOrders();haptic();}
+function ordName(o){return o.type==="admin"?`Админка ${o.level} ур.`:(o.carName||"ТС");}
+function renderOrders(){
+  const l=document.getElementById("orders-list");
+  const list=state.orders.filter(o=>ordersFilter==="all"||o.type===ordersFilter);
+  if(!list.length){
+    l.innerHTML=`<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2h9l5 5v15H6zM15 2v5h5M9 12h6M9 16h6"/></svg>Заявок пока нет.<br>Оформите заказ — он появится здесь вместе со скриншотом.</div>`;
+    return;
+  }
+  l.innerHTML=list.map(o=>{
+    const idx=state.orders.indexOf(o);
+    const d=new Date(o.ts).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+    return `<div class="ord glass" onclick="orderDetail(${idx})">
+      <div class="th">${o.thumb?`<img src="${o.thumb}" alt="">`:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>`}</div>
+      <div class="inf">
+        <div class="nm">${esc(ordName(o))}</div>
+        <div class="mt">#${o.id||"—"} · ${d} · ${esc(o.server||"")}</div>
+        <span class="st">На проверке</span>
+      </div>
+      <div class="pr">${o.price} ₽</div>
+      <button class="del" onclick="event.stopPropagation();deleteOrder(${idx})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>`;
+  }).join("");
+}
+function deleteOrder(idx){
+  const o=state.orders[idx];if(!o)return;
+  state.orders.splice(idx,1);save();renderOrders();updateOrdersBadge();haptic("medium");
+  toast("Заявка удалена из списка",{label:"Вернуть",fn:()=>{state.orders.splice(Math.min(idx,state.orders.length),0,o);save();renderOrders();updateOrdersBadge();}});
+}
+function orderDetail(idx){
+  const o=state.orders[idx];if(!o)return;
+  const d=new Date(o.ts).toLocaleString("ru-RU");
+  showSheet(`<h3>Заявка #${o.id||"—"}</h3>
+    ${o.thumb?`<img class="detail-img" src="${o.thumb}" alt="">`:""}
+    <div class="kv"><span>Товар</span><b>${esc(ordName(o))}</b></div>
+    <div class="kv"><span>Ник</span><b>${esc(o.nick||"—")}</b></div>
+    ${o.realname?`<div class="kv"><span>Имя</span><b>${esc(o.realname)}</b></div>`:""}
+    ${o.from?`<div class="kv"><span>Перевод от</span><b>${esc(o.from)}</b></div>`:""}
+    <div class="kv"><span>Сервер</span><b>${esc(o.server||"—")}</b></div>
+    <div class="kv"><span>Сумма</span><b>${o.price} ₽</b></div>
+    <div class="kv"><span>Отправлена</span><b>${d}</b></div>
+    <div class="info-note" style="margin:14px 0">📨 Решение администратора («Выдано» / «Отказ») придёт в чат с ботом.</div>
+    <button class="btn btn-primary" onclick="closeSheet();openChat()">💬 Написать в поддержку</button>`);
+}
+function updateOrdersBadge(){
+  const b=document.getElementById("badge-orders");
+  b.textContent=state.orders.length;b.classList.toggle("show",state.orders.length>0);
+}
+
+/* ================== MODAL ================== */
+let modalAction=null;
+function openModal(text,btnText,action){
+  document.getElementById("modal-text").textContent=text;
+  document.getElementById("modal-ok").textContent=btnText||"Понятно";
+  modalAction=action||null;
+  document.getElementById("modal").classList.add("open");syncBackBtn();
+}
+function modalOk(){const a=modalAction;closeModal();if(a)a();}
+function closeModal(){modalAction=null;document.getElementById("modal").classList.remove("open");syncBackBtn();}
+
+/* ================== CHAT ================== */
+function showNav(){document.getElementById("nav").classList.add("show");}
+function openChat(){renderChat();go("s-chat");}
+function addBotMsg(text){
+  state.chat.push({who:"bot",text,time:Date.now()});state.unread++;save();updateBadge();
+  if(document.getElementById("s-chat").classList.contains("active"))renderChat();
+}
+function sendChatMsg(){
+  const i=document.getElementById("chat-text");const t=i.value.trim();if(!t)return;
+  if(!tg?.initData)return toast("Откройте магазин через кнопку в боте");
+  state.chat.push({who:"me",text:t,time:Date.now()});save();i.value="";renderChat();
+  try{tg.sendData(JSON.stringify({action:"chat",text:t}));}catch(_){toast("Не удалось отправить");}
+}
+document.getElementById("chat-text").addEventListener("keydown",e=>{if(e.key==="Enter")sendChatMsg();});
+function renderChat(){
+  const l=document.getElementById("chat-list");
+  if(!state.chat.length){
+    l.innerHTML=`<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20l1-4.1A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></svg>Пока нет сообщений.<br>Ответы администратора приходят в чат с ботом.</div>`;
+    return;
+  }
+  l.innerHTML=state.chat.map(m=>`<div class="msg ${m.who==='me'?'me':'bot'}">${esc(m.text)}<span class="t">${new Date(m.time).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</span></div>`).join("");
+  l.scrollTop=l.scrollHeight;
+}
+function updateBadge(){const b=document.getElementById("badge");b.textContent=state.unread;b.classList.toggle("show",state.unread>0);}
+function markRead(){state.unread=0;save();updateBadge();}
+
+/* ================== UTILS ================== */
+function copyCard(){
+  const done=()=>{toast("Номер скопирован");haptic();};
+  const fallback=()=>{
+    const ta=document.createElement("textarea");ta.value=CARD;ta.style.position="fixed";ta.style.opacity="0";
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand("copy");done();}catch(_){toast(CARD);}
+    ta.remove();
+  };
+  if(navigator.clipboard?.writeText)navigator.clipboard.writeText(CARD).then(done).catch(fallback);
+  else fallback();
+}
+
+/* ================== INIT ================== */
+document.querySelectorAll(".cardnum-text").forEach(e=>e.textContent=CARD);
+updateBadge();updateOrdersBadge();
+</script>
+</body>
+</html>
